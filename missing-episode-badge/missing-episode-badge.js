@@ -10,6 +10,7 @@
  * v3 - IGNORE_SPECIALS: exclude S00 / ParentIndexNumber 0 from series totals.
  * v4 - Count index gaps within a season (e.g. have E01-E02 and E04-E06, no E03), not only virtual rows; per-season grouping on series-wide fetch; data-jf-missing-done only after a finished check.
  * v5 - Mark non-series/season cards done immediately (Collections/Movies grids) so MutationObserver does not keep rescanning them.
+ * v6 - Auth with Authorization: MediaBrowser Token= (Jellyfin 12 rejects X-Emby-Token).
  *
  * Uses session AccessToken from localStorage. Leave API_TOKEN empty unless you know you need it.
  */
@@ -60,8 +61,9 @@
   async function apiFetch(path) {
     var token = getAuthToken();
     if (!token) throw new Error("no auth token");
+    // Jellyfin 10.11+/12: X-Emby-Token returns 401. Authorization works.
     const r = await fetch(`${API_BASE}${path}`, {
-      headers: { "X-Emby-Token": token },
+      headers: { Authorization: `MediaBrowser Token="${token}"` },
     });
     if (!r.ok) throw new Error(`${r.status} ${path}`);
     return r.json();
