@@ -4,7 +4,8 @@
  * Canonical copy also in branding-custom-css-full.css; .
  */
 
-.cardImageContainer .jf-foreign-lang-badge {
+.cardImageContainer .jf-foreign-lang-badge,
+.listItemImage .jf-foreign-lang-badge {
   position: absolute;
   left: 0.35em;
   bottom: 0.35em;

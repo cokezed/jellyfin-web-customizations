@@ -1,6 +1,6 @@
 # Foreign language badge
 
-Dark ISO-code pill (bottom-left) on **movie** and **episode** posters when the primary *defined* audio track is not English.
+Dark ISO-code pill (bottom-left) on **movie**, **episode**, **series**, and **season** posters when the primary *defined* audio track is not English. Applies to card grids, list rows, and detail-page heroes. Series and season badges use the majority on-disk episode language.
 
 Tags like `und`, empty, unknown, and `mul` are ignored (no badge).
 
@@ -36,7 +36,7 @@ Restart Jellyfin. Hard refresh (Ctrl+Shift+R).
 | Primary audio `jpn` / `spa` / `fra` / etc. | Badge (`JP`, `ES`, `FR`, …) |
 | Primary audio English (`eng` / `en`) | No badge |
 | Language `und` / empty / unknown | No badge (skipped; next defined track may win) |
-| Series / season cards | Skipped |
+| Series / season posters | Majority episode language (`KR`, `JP`, …) |
 
 Primary track: `IsDefault` audio first, then stream order. Only defined languages count.
 
