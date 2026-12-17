@@ -1,9 +1,10 @@
 /**
  * Foreign-language dialog badge (JavaScript Injector).
  *
- * Shows a small ISO language code on Movie/Episode posters when the primary
- * *defined* audio track is not English. Undefined/missing/und language tags
- * are ignored (no badge).
+ * Shows a small ISO language code on movie, episode, series, and season
+ * posters (card grids, list rows, and detail heroes) when the primary
+ * *defined* audio track is not English. Series/season badges use the majority
+ * episode language. Undefined/missing/und language tags are ignored.
  *
  * Install: see foreign-language-badge/README.md (JavaScript Injector + Custom CSS).
  *
@@ -184,8 +185,9 @@
   async function apiFetch(path) {
     var token = getAuthToken();
     if (!token) throw new Error("no auth token");
+    // Jellyfin 10.11+/12: X-Emby-Token returns 401. Authorization works.
     const r = await fetch(API_BASE + path, {
-      headers: { "X-Emby-Token": token },
+      headers: { Authorization: 'MediaBrowser Token="' + token + '"' },
     });
     if (!r.ok) throw new Error(r.status + " " + path);
     return r.json();
@@ -219,7 +221,7 @@
   }
 
   /** First defined audio language: prefer IsDefault, else stream order. */
-  function pickForeignBadge(streams) {
+  function pickPrimary(streams) {
     var audio = [];
     for (var i = 0; i < (streams || []).length; i++) {
       if ((streams[i].Type || "") === "Audio") audio.push(streams[i]);
@@ -235,10 +237,46 @@
     for (var j = 0; j < audio.length; j++) {
       var norm = normalizeLang(audio[j].Language);
       if (isIgnored(norm)) continue;
-      if (isPreferred(norm)) return null;
-      return badgeText(norm);
+      if (isPreferred(norm)) return { english: true, code: null };
+      return { english: false, code: badgeText(norm) };
     }
     return null;
+  }
+
+  function pickForeignBadge(streams) {
+    var primary = pickPrimary(streams);
+    return primary && primary.code ? primary.code : null;
+  }
+
+  /** Majority defined primary language across on-disk episodes. */
+  function pickFolderBadge(episodes) {
+    var counts = {};
+    var english = 0;
+    var foreign = 0;
+    for (var i = 0; i < (episodes || []).length; i++) {
+      var ep = episodes[i];
+      if ((ep.LocationType || "") === "Virtual" || ep.IsVirtualItem) continue;
+      var primary = pickPrimary(ep.MediaStreams);
+      if (!primary) continue;
+      if (primary.english) {
+        english++;
+        continue;
+      }
+      if (!primary.code) continue;
+      counts[primary.code] = (counts[primary.code] || 0) + 1;
+      foreign++;
+    }
+    if (!foreign || english > foreign) return null;
+    var best = null;
+    var bestN = 0;
+    for (var code in counts) {
+      if (!Object.prototype.hasOwnProperty.call(counts, code)) continue;
+      if (counts[code] > bestN) {
+        best = code;
+        bestN = counts[code];
+      }
+    }
+    return best;
   }
 
   function buildBadge(code) {
@@ -250,29 +288,105 @@
     return div;
   }
 
-  function applyBadge(card, code) {
-    var imgContainer = card.querySelector(".cardImageContainer") || card;
-    var old = imgContainer.querySelector(".jf-foreign-lang-badge");
-    if (old) old.parentNode.removeChild(old);
-    if (!code) return;
-    imgContainer.appendChild(buildBadge(code));
+  function badgeHost(el) {
+    if (el.classList && el.classList.contains("listItem")) {
+      return el.querySelector(".listItemImage") || el;
+    }
+    return el.querySelector(".cardImageContainer") || el;
   }
 
-  function cardItemId(card) {
-    if (card.dataset.id) return card.dataset.id;
-    var link = card.querySelector("a[href]");
+  function applyBadge(el, code) {
+    var host = badgeHost(el);
+    var old = host.querySelector(".jf-foreign-lang-badge");
+    if (old) old.parentNode.removeChild(old);
+    if (!code) return;
+    host.appendChild(buildBadge(code));
+  }
+
+  function pageItemId() {
+    var m = String(location.hash || "").match(/[?&]id=([a-f0-9]{32})/i);
+    return m ? m[1] : null;
+  }
+
+  function elementItemId(el) {
+    if (el.dataset && el.dataset.id) return el.dataset.id;
+    if (el.closest && el.closest(".detailImageContainer")) return pageItemId();
+    var link = el.querySelector("a[href]");
     if (!link) return null;
     var href = link.getAttribute("href") || "";
     var m = href.match(/[?&]id=([a-f0-9]{32})/i);
     return m ? m[1] : null;
   }
 
-  function cardType(card) {
-    return (card.dataset.type || "").toLowerCase();
+  function elementType(el) {
+    return ((el.dataset && el.dataset.type) || "").toLowerCase();
   }
 
-  function eligibleType(type) {
-    return type === "movie" || type === "episode" || type === "video";
+  function skipType(type) {
+    return (
+      type === "boxset" ||
+      type === "folder" ||
+      type === "collectionfolder" ||
+      type === "person" ||
+      type === "actor" ||
+      type === "director" ||
+      type === "producer" ||
+      type === "writer" ||
+      type === "gueststar" ||
+      type === "musicalbum" ||
+      type === "musicartist" ||
+      type === "audio" ||
+      type === "playlist"
+    );
+  }
+
+  async function mapPool(items, limit, fn) {
+    var next = 0;
+    async function worker() {
+      while (next < items.length) {
+        var idx = next++;
+        await fn(items[idx]);
+      }
+    }
+    var workers = [];
+    var n = Math.min(limit, items.length);
+    for (var w = 0; w < n; w++) workers.push(worker());
+    await Promise.all(workers);
+  }
+
+  async function fetchFolderBadge(item) {
+    var type = (item.Type || "").toLowerCase();
+    var path = "";
+    if (type === "series") {
+      path =
+        "/Shows/" +
+        item.Id +
+        "/Episodes?userId=" +
+        userId +
+        "&Fields=MediaStreams,LocationType,IsVirtualItem&Limit=1000";
+    } else if (type === "season") {
+      if (!item.SeriesId) {
+        cache.set(item.Id, null);
+        return;
+      }
+      path =
+        "/Shows/" +
+        item.SeriesId +
+        "/Episodes?userId=" +
+        userId +
+        "&seasonId=" +
+        item.Id +
+        "&Fields=MediaStreams,LocationType,IsVirtualItem&Limit=1000";
+    } else {
+      cache.set(item.Id, null);
+      return;
+    }
+    try {
+      var data = await apiFetch(path);
+      cache.set(item.Id, pickFolderBadge(data.Items || []));
+    } catch (e) {
+      cache.set(item.Id, null);
+    }
   }
 
   async function flushBatch(ids) {
@@ -284,6 +398,7 @@
       seen[ids[i]] = 1;
       unique.push(ids[i]);
     }
+    var folders = [];
     for (var start = 0; start < unique.length; start += BATCH) {
       var slice = unique.slice(start, start + BATCH);
       try {
@@ -292,7 +407,7 @@
             userId +
             "/Items?Ids=" +
             slice.join(",") +
-            "&Fields=MediaStreams,Type&Limit=" +
+            "&Fields=MediaStreams,Type,SeriesId&Limit=" +
             slice.length,
         );
         var byId = {};
@@ -303,11 +418,18 @@
         for (var s = 0; s < slice.length; s++) {
           var id = slice[s];
           var item = byId[id];
-          var code = null;
-          if (item && eligibleType((item.Type || "").toLowerCase())) {
-            code = pickForeignBadge(item.MediaStreams);
+          if (!item) {
+            cache.set(id, null);
+            continue;
           }
-          cache.set(id, code);
+          var type = (item.Type || "").toLowerCase();
+          if (type === "series" || type === "season") {
+            folders.push(item);
+          } else if (type === "movie" || type === "episode" || type === "video") {
+            cache.set(id, pickForeignBadge(item.MediaStreams));
+          } else {
+            cache.set(id, null);
+          }
         }
       } catch (e) {
         for (var f = 0; f < slice.length; f++) {
@@ -315,29 +437,17 @@
         }
       }
     }
+    await mapPool(folders, 6, fetchFolderBadge);
   }
 
-  async function decorateCard(card) {
-    if (card.dataset.jfForeignLangDone) return;
-    var type = cardType(card);
-    var id = cardItemId(card);
+  function decorateTarget(el) {
+    var id = elementItemId(el);
     if (!id) return;
-
-    // Known non-media card types: skip without API.
-    if (type && !eligibleType(type) && type !== "") {
-      if (
-        type === "series" ||
-        type === "season" ||
-        type === "boxset" ||
-        type === "folder" ||
-        type === "collectionfolder" ||
-        type === "person" ||
-        type === "musicalbum" ||
-        type === "musicartist"
-      ) {
-        card.dataset.jfForeignLangDone = "1";
-        return;
-      }
+    if (el.dataset.jfForeignLangDone === id) return;
+    var type = elementType(el);
+    if (type && skipType(type)) {
+      el.dataset.jfForeignLangDone = id;
+      return;
     }
 
     if (!cache.has(id)) {
@@ -346,8 +456,12 @@
       return;
     }
 
-    applyBadge(card, cache.get(id));
-    card.dataset.jfForeignLangDone = "1";
+    applyBadge(el, cache.get(id));
+    el.dataset.jfForeignLangDone = id;
+  }
+
+  function forEachTarget(fn) {
+    document.querySelectorAll(".card, .listItem").forEach(fn);
   }
 
   function scheduleFlush() {
@@ -356,20 +470,12 @@
       var ids = Array.from(pendingIds);
       pendingIds.clear();
       await flushBatch(ids);
-      document
-        .querySelectorAll(".card:not([data-jf-foreign-lang-done])")
-        .forEach(function (card) {
-          decorateCard(card);
-        });
+      forEachTarget(decorateTarget);
     }, 250);
   }
 
   function scanCards() {
-    document
-      .querySelectorAll(".card:not([data-jf-foreign-lang-done])")
-      .forEach(function (card) {
-        decorateCard(card);
-      });
+    forEachTarget(decorateTarget);
   }
 
   var scanTimer = null;
@@ -387,6 +493,7 @@
       return;
     }
     observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("hashchange", scanCards);
     scanCards();
   }
 
