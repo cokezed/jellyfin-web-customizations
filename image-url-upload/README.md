@@ -6,7 +6,7 @@ Works anywhere Edit images does: movies, shows, seasons, episodes, albums, artis
 
 ## Needs
 
-- Jellyfin 10.11+ web
+- Jellyfin 10.11+ web (Tested on Jellyfin 12.4)
 - [JavaScript Injector](https://github.com/IAmParadox27/jellyfin-plugin-javascript-injector)
 - An administrator account (Jellyfin requires it for this API)
 
