@@ -18,6 +18,7 @@ Add one customization per pull request.
 | [foreign-language-badge/](foreign-language-badge/) | Non-English primary audio ISO code on movie, episode, series, and season posters (JS Injector + CSS) |
 | [collections-poster-grid/](collections-poster-grid/) | Collections grid columns/titles + larger posters on collection detail (CSS) |
 | [image-search-dialog/](image-search-dialog/) | Larger Edit images / Identify art search dialogs (CSS) |
+| [image-url-upload/](image-url-upload/) | Add artwork from a URL in the Upload Image dialog (JS Injector) |
 | [identify-overview/](identify-overview/) | Show overview text in Identify search results (JS Injector + CSS) |
 | [header-buttons/](header-buttons/) | Show Home and Cast header buttons (CSS) |
 | [home-link/](home-link/) | Home header control as a real `#/home` link (JS Injector) |
